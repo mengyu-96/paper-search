@@ -1,6 +1,6 @@
 {
   "name": "paper-search",
-  "version": "2026.4.1-beta.1",
+  "version": "2026.4.8",
   "private": true,
   "description": "OpenClaw paper search plugin for academic literature",
   "type": "module",
