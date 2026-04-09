@@ -165,6 +165,7 @@ interface Paper {
   venue: string | null;
   url: string | null;
   doi: string | null;
+  abstract: string | null;
 }
 
 // ===================== 输入校验 =====================
@@ -212,7 +213,7 @@ async function searchSemanticScholar(
   const params = new URLSearchParams();
   params.append("query", query);
   params.append("limit", String(Math.min(maxResults, 50)));
-  params.append("fields", "paperId,title,authors,year,citationCount,url,venue,externalIds");
+  params.append("fields", "paperId,title,authors,year,citationCount,url,venue,externalIds,abstract");
 
   if (startYear && endYear && startYear <= endYear) {
     params.append("year", `${startYear}-${endYear}`);
@@ -285,6 +286,7 @@ async function searchSemanticScholar(
         venue?: string;
         url?: string;
         externalIds?: { DOI?: string };
+        abstract?: string;
       }>;
       total?: number;
     };
@@ -320,7 +322,8 @@ async function searchSemanticScholar(
         citations: typeof p?.citationCount === "number" ? p.citationCount : 0,
         venue: p?.venue || null,
         url: p?.url || null,
-        doi
+        doi,
+        abstract: p?.abstract || null
       };
     });
 
@@ -381,6 +384,15 @@ function formatPapersResponse(
     }
     text += `   年份: ${p.year || "未知"} | 引用: ${p.citations}\n`;
     if (p.venue) text += `   期刊/会议: ${p.venue}\n`;
+    
+    // 显示摘要
+    if (p.abstract) {
+      const shortAbstract = p.abstract.length > 200 
+        ? p.abstract.slice(0, 200) + "..." 
+        : p.abstract;
+      text += `   📄 摘要: ${shortAbstract}\n`;
+    }
+    
     if (p.doi) text += `   DOI: https://doi.org/${p.doi}\n`;
     text += "\n";
   }
@@ -423,7 +435,8 @@ async function searchPapers(
             year: p.year,
             citations: p.citations,
             doi: p.doi,
-            url: p.url
+            url: p.url,
+            abstract: p.abstract
           }))
         }
       }
@@ -463,7 +476,7 @@ export default definePluginEntry({
 
     api.registerTool({
       name: "search_papers",
-      description: "Search academic papers by keywords. Returns title, authors, year, citations, DOI, and links.",
+      description: "Search academic papers by keywords. Returns title, authors, year, citations, DOI, abstract, and links.",
 
       parameters: Type.Object({
         query: Type.String({ description: "Search keywords (at least 3 characters)" }),
@@ -488,6 +501,77 @@ export default definePluginEntry({
             content: [{ type: "text", text: `❌ 搜索失败: ${errorMsg}` }]
           };
         }
+      }
+    });
+
+    // 新增：基于摘要筛选论文的工具
+    api.registerTool({
+      name: "filter_papers_by_abstract",
+      description: "Filter search results based on abstract content keywords",
+
+      parameters: Type.Object({
+        papers: Type.Array(Type.Any(), { description: "Array of paper objects from search results" }),
+        keywords: Type.Array(Type.String(), { description: "Keywords to search in abstracts" }),
+        matchAll: Type.Optional(Type.Boolean({ description: "Require all keywords (AND) instead of any (OR)" }))
+      }),
+
+      async execute(_, params) {
+        const { papers, keywords, matchAll = false } = params;
+
+        const filtered = papers.filter((paper: Paper) => {
+          if (!paper.abstract) return false;
+
+          const abstractLower = paper.abstract.toLowerCase();
+
+          if (matchAll) {
+            return keywords.every(kw => abstractLower.includes(kw.toLowerCase()));
+          } else {
+            return keywords.some(kw => abstractLower.includes(kw.toLowerCase()));
+          }
+        });
+
+        let text = `📊 筛选结果：\n`;
+        text += `• 原始论文数：${papers.length}\n`;
+        text += `• 筛选后论文数：${filtered.length}\n`;
+        text += `• 筛选条件：摘要${matchAll ? '同时包含' : '包含任一'}关键词 "${keywords.join('", "')}"\n\n`;
+
+        if (filtered.length > 0) {
+          text += `📄 符合条件的论文：\n\n`;
+          filtered.slice(0, 10).forEach((paper: Paper, idx: number) => {
+            text += `${idx + 1}. **${paper.title}**\n`;
+            if (paper.authors.length > 0) {
+              text += `   作者: ${paper.authors.slice(0, 3).join(", ")}\n`;
+            }
+            text += `   年份: ${paper.year || "未知"} | 引用: ${paper.citations}\n\n`;
+          });
+
+          if (filtered.length > 10) {
+            text += `... 还有 ${filtered.length - 10} 篇论文\n`;
+          }
+        }
+
+        return {
+          content: [
+            { type: "text", text },
+            { 
+              type: "json", 
+              data: {
+                originalCount: papers.length,
+                filteredCount: filtered.length,
+                keywords,
+                matchAll,
+                papers: filtered.map(p => ({
+                  title: p.title,
+                  authors: p.authors,
+                  year: p.year,
+                  citations: p.citations,
+                  doi: p.doi,
+                  abstract: p.abstract
+                }))
+              }
+            }
+          ]
+        };
       }
     });
   }

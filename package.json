@@ -1,6 +1,9 @@
 {
   "name": "paper-search",
-  "version": "2026.4.8",
+  "version": "2026.4.9",
+  "dependencies": {
+    "@sinclair/typebox": "^0.34.0"
+  },
   "private": true,
   "description": "OpenClaw paper search plugin for academic literature",
   "type": "module",
